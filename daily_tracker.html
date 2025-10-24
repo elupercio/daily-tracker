@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Daily Cut Tracker</title>
+  <link rel="manifest" href="data:application/manifest+json,{&quot;name&quot;:&quot;Daily Cut Tracker&quot;,&quot;short_name&quot;:&quot;CutTracker&quot;,&quot;start_url&quot;:&quot;.&quot;,&quot;display&quot;:&quot;standalone&quot;,&quot;background_color&quot;:&quot;#ffffff&quot;,&quot;theme_color&quot;:&quot;#111827&quot;,&quot;icons&quot;:[]}" />
+  <script>
+    // Minimal service worker for offline caching when saved as PWA
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        const swCode = `self.addEventListener('install', e => { e.waitUntil(caches.open('ct-v1').then(c=>c.addAll(['./']))); });
+        self.addEventListener('fetch', e => { e.respondWith(caches.match(e.request).then(r => r || fetch(e.request))); });`;
+        const blob = new Blob([swCode], {type: 'text/javascript'});
+        const swUrl = URL.createObjectURL(blob);
+        navigator.serviceWorker.register(swUrl);
+      });
+    }
+  </script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-gray-50 text-gray-900">
+  <div class="max-w-4xl mx-auto p-4 md:p-6">
+    <header class="mb-4">
+      <h1 class="text-2xl font-semibold">Daily Cut Tracker</h1>
+      <p class="text-sm text-gray-600">Track weight, calories, macros, workouts, walks, and fasts. Data stays in your browser (localStorage).</p>
+    </header>
+
+    <!-- Settings -->
+    <section class="bg-white rounded-2xl shadow p-4 mb-6">
+      <h2 class="text-lg font-semibold mb-2">Settings</h2>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <label class="text-sm">Height cm
+          <input id="s-height" type="number" class="mt-1 w-full border rounded px-2 py-1" value="180">
+        </label>
+        <label class="text-sm">Age
+          <input id="s-age" type="number" class="mt-1 w-full border rounded px-2 py-1" value="55">
+        </label>
+        <label class="text-sm">Target kcal/day
+          <input id="s-kcal" type="number" class="mt-1 w-full border rounded px-2 py-1" value="1750">
+        </label>
+        <label class="text-sm">Protein g/day
+          <input id="s-pro" type="number" class="mt-1 w-full border rounded px-2 py-1" value="130">
+        </label>
+      </div>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3">
+        <label class="text-sm">Fat g/day
+          <input id="s-fat" type="number" class="mt-1 w-full border rounded px-2 py-1" value="65">
+        </label>
+        <label class="text-sm">Carb g/day
+          <input id="s-carb" type="number" class="mt-1 w-full border rounded px-2 py-1" value="135">
+        </label>
+        <label class="text-sm">Eating window
+          <input id="s-window" type="text" class="mt-1 w-full border rounded px-2 py-1" value="12:00–20:00">
+        </label>
+        <label class="text-sm">Long fast every N weeks
+          <input id="s-fastN" type="number" class="mt-1 w-full border rounded px-2 py-1" value="5">
+        </label>
+      </div>
+      <div class="mt-3 flex gap-2">
+        <button id="save-settings" class="px-3 py-1.5 rounded bg-blue-600 text-white">Save</button>
+        <button id="export-json" class="px-3 py-1.5 rounded bg-gray-700 text-white">Export JSON</button>
+        <input id="import-file" type="file" accept="application/json" class="hidden" />
+        <button id="import-json" class="px-3 py-1.5 rounded bg-gray-200">Import JSON</button>
+      </div>
+    </section>
+
+    <!-- Daily entry -->
+    <section class="bg-white rounded-2xl shadow p-4 mb-6">
+      <h2 class="text-lg font-semibold mb-3">Daily Entry</h2>
+      <div class="grid grid-cols-2 md:grid-cols-6 gap-3 items-end">
+        <label class="text-sm">Date
+          <input id="d-date" type="date" class="mt-1 w-full border rounded px-2 py-1">
+        </label>
+        <label class="text-sm">Weight kg
+          <input id="d-weight" type="number" step="0.01" class="mt-1 w-full border rounded px-2 py-1">
+        </label>
+        <label class="text-sm">Calories
+          <input id="d-kcal" type="number" class="mt-1 w-full border rounded px-2 py-1">
+        </label>
+        <label class="text-sm">Protein g
+          <input id="d-pro" type="number" class="mt-1 w-full border rounded px-2 py-1">
+        </label>
+        <label class="text-sm">Fat g
+          <input id="d-fat" type="number" class="mt-1 w-full border rounded px-2 py-1">
+        </label>
+        <label class="text-sm">Carbs g
+          <input id="d-carb" type="number" class="mt-1 w-full border rounded px-2 py-1">
+        </label>
+      </div>
+      <div class="grid grid-cols-2 md:grid-cols-6 gap-3 items-end mt-3">
+        <label class="text-sm">Strength?
+          <select id="d-strength" class="mt-1 w-full border rounded px-2 py-1">
+            <option value="No">No</option>
+            <option value="Yes">Yes</option>
+          </select>
+        </label>
+        <label class="text-sm">Walk hrs
+          <input id="d-walk" type="number" step="0.1" class="mt-1 w-full border rounded px-2 py-1" value="0">
+        </label>
+        <label class="text-sm">Fasting hours
+          <input id="d-fasting" type="number" class="mt-1 w-full border rounded px-2 py-1" value="16">
+        </label>
+        <label class="text-sm">Na g
+          <input id="d-na" type="number" step="0.1" class="mt-1 w-full border rounded px-2 py-1" value="0">
+        </label>
+        <label class="text-sm">K g
+          <input id="d-k" type="number" step="0.1" class="mt-1 w-full border rounded px-2 py-1" value="0">
+        </label>
+        <label class="text-sm">Mg mg
+          <input id="d-mg" type="number" step="10" class="mt-1 w-full border rounded px-2 py-1" value="0">
+        </label>
+      </div>
+      <div class="mt-3">
+        <textarea id="d-notes" class="w-full border rounded px-2 py-1" rows="2" placeholder="Notes"></textarea>
+      </div>
+      <div class="mt-3 flex gap-2">
+        <button id="save-day" class="px-3 py-1.5 rounded bg-green-600 text-white">Save Day</button>
+        <button id="delete-day" class="px-3 py-1.5 rounded bg-red-600 text-white">Delete Day</button>
+      </div>
+    </section>
+
+    <!-- Table -->
+    <section class="bg-white rounded-2xl shadow p-4 mb-6">
+      <div class="flex items-center justify-between mb-2">
+        <h2 class="text-lg font-semibold">Log</h2>
+        <button id="export-csv" class="px-3 py-1.5 rounded bg-gray-700 text-white">Export CSV</button>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-sm">
+          <thead>
+            <tr class="border-b">
+              <th class="p-2 text-left">Date</th>
+              <th class="p-2 text-right">Weight</th>
+              <th class="p-2 text-right">7d MA</th>
+              <th class="p-2 text-right">kcal</th>
+              <th class="p-2 text-right">P</th>
+              <th class="p-2 text-right">F</th>
+              <th class="p-2 text-right">C</th>
+              <th class="p-2 text-center">Str</th>
+              <th class="p-2 text-right">Walk h</th>
+              <th class="p-2 text-right">Fast h</th>
+              <th class="p-2 text-right">Na</th>
+              <th class="p-2 text-right">K</th>
+              <th class="p-2 text-right">Mg</th>
+              <th class="p-2 text-left">Notes</th>
+            </tr>
+          </thead>
+          <tbody id="log-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Charts -->
+    <section class="bg-white rounded-2xl shadow p-4 mb-6">
+      <h2 class="text-lg font-semibold mb-2">Charts</h2>
+      <canvas id="wtChart" height="120"></canvas>
+    </section>
+
+    <!-- Fast schedule helper -->
+    <section class="bg-white rounded-2xl shadow p-4 mb-12">
+      <h2 class="text-lg font-semibold mb-2">Long Fast Schedule</h2>
+      <div class="flex gap-2 items-end">
+        <label class="text-sm">Start after dinner on
+          <input id="fast-start" type="date" class="mt-1 w-full border rounded px-2 py-1">
+        </label>
+        <label class="text-sm">Every N weeks
+          <input id="fast-every" type="number" class="mt-1 w-full border rounded px-2 py-1" value="5">
+        </label>
+        <button id="gen-fast" class="px-3 py-1.5 rounded bg-indigo-600 text-white">Generate</button>
+        <button id="export-ics" class="px-3 py-1.5 rounded bg-gray-700 text-white">Export .ics</button>
+      </div>
+      <ul id="fast-list" class="list-disc pl-6 mt-3 text-sm"></ul>
+    </section>
+  </div>
+
+  <script>
+    const $ = (id)=>document.getElementById(id);
+    const storeKey = 'cuttracker.v1';
+
+    function loadState(){
+      const s = localStorage.getItem(storeKey);
+      return s ? JSON.parse(s) : {settings:{height:180, age:55, kcal:1750, pro:130, fat:65, carb:135, window:'12:00–20:00', fastN:5}, days:{}};
+    }
+    function saveState(state){ localStorage.setItem(storeKey, JSON.stringify(state)); }
+
+    let state = loadState();
+
+    // Init settings
+    function renderSettings(){
+      $('s-height').value = state.settings.height;
+      $('s-age').value = state.settings.age;
+      $('s-kcal').value = state.settings.kcal;
+      $('s-pro').value = state.settings.pro;
+      $('s-fat').value = state.settings.fat;
+      $('s-carb').value = state.settings.carb;
+      $('s-window').value = state.settings.window;
+      $('s-fastN').value = state.settings.fastN;
+    }
+    renderSettings();
+
+    $('save-settings').onclick = ()=>{
+      state.settings = {
+        height: +$('s-height').value,
+        age: +$('s-age').value,
+        kcal: +$('s-kcal').value,
+        pro: +$('s-pro').value,
+        fat: +$('s-fat').value,
+        carb: +$('s-carb').value,
+        window: $('s-window').value,
+        fastN: +$('s-fastN').value
+      };
+      saveState(state);
+      alert('Saved');
+      render();
+    };
+
+    // Daily default date
+    $('d-date').valueAsDate = new Date();
+
+    function saveDay(){
+      const d = $('d-date').value;
+      if(!d) return;
+      state.days[d] = {
+        w: num($('d-weight').value),
+        k: num($('d-kcal').value),
+        p: num($('d-pro').value),
+        f: num($('d-fat').value),
+        c: num($('d-carb').value),
+        s: $('d-strength').value,
+        wh: num($('d-walk').value),
+        fh: num($('d-fasting').value),
+        na: num($('d-na').value),
+        kk: num($('d-k').value),
+        mg: num($('d-mg').value),
+        n: $('d-notes').value
+      };
+      saveState(state);
+      render();
+    }
+    function deleteDay(){
+      const d = $('d-date').value;
+      if(state.days[d]){ delete state.days[d]; saveState(state); render(); }
+    }
+    $('save-day').onclick = saveDay;
+    $('delete-day').onclick = deleteDay;
+
+    function num(x){ const v = parseFloat(x); return isNaN(v)? null : v; }
+
+    function entriesSorted(){
+      return Object.entries(state.days).sort(([a],[b])=>a.localeCompare(b));
+    }
+
+    function movingAverage(arr, k){
+      const out = [];
+      for(let i=0;i<arr.length;i++){
+        const s = Math.max(0,i-k+1);
+        const slice = arr.slice(s,i+1).map(v=>v==null?null:v).filter(v=>v!=null);
+        out.push(slice.length? slice.reduce((a,b)=>a+b,0)/slice.length : null);
+      }
+      return out;
+    }
+
+    // Render log table and chart
+    let wtChart;
+    function render(){
+      // table
+      const body = $('log-body');
+      body.innerHTML = '';
+      const rows = entriesSorted();
+      const dates = rows.map(([d])=>d);
+      const weights = rows.map(([,v])=>v.w ?? null);
+      const ma7 = movingAverage(weights,7);
+      rows.forEach(([d,v],i)=>{
+        const tr = document.createElement('tr');
+        tr.className = 'border-b hover:bg-gray-50';
+        tr.innerHTML = `
+          <td class='p-2'>${d}</td>
+          <td class='p-2 text-right'>${fmt(v.w)}</td>
+          <td class='p-2 text-right'>${fmt(ma7[i])}</td>
+          <td class='p-2 text-right'>${fmt(v.k)}</td>
+          <td class='p-2 text-right'>${fmt(v.p)}</td>
+          <td class='p-2 text-right'>${fmt(v.f)}</td>
+          <td class='p-2 text-right'>${fmt(v.c)}</td>
+          <td class='p-2 text-center'>${v.s||''}</td>
+          <td class='p-2 text-right'>${fmt(v.wh)}</td>
+          <td class='p-2 text-right'>${fmt(v.fh)}</td>
+          <td class='p-2 text-right'>${fmt(v.na)}</td>
+          <td class='p-2 text-right'>${fmt(v.kk)}</td>
+          <td class='p-2 text-right'>${fmt(v.mg)}</td>
+          <td class='p-2'>${(v.n||'')}</td>`;
+        body.appendChild(tr);
+      });
+
+      // chart
+      const ctx = $('wtChart');
+      if(wtChart) wtChart.destroy();
+      wtChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: dates,
+          datasets: [
+            {label: 'Weight', data: weights, pointRadius: 2, borderWidth: 2},
+            {label: '7d MA', data: ma7, pointRadius: 0, borderWidth: 2}
+          ]
+        },
+        options: {
+          responsive: true,
+          plugins: { legend: { position: 'bottom' } },
+          scales: { x: { ticks: { maxRotation: 0, autoSkip: true }}, y: { title: {display: true, text: 'kg'} } }
+        }
+      });
+    }
+
+    function fmt(x){ return x==null?'' : (Math.round(x*100)/100).toFixed(2); }
+
+    // Export/Import
+    $('export-json').onclick = ()=>{
+      const blob = new Blob([JSON.stringify(state,null,2)], {type:'application/json'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'cuttracker.json';
+      a.click();
+    };
+    $('import-json').onclick = ()=>$('import-file').click();
+    $('import-file').onchange = (e)=>{
+      const f = e.target.files[0]; if(!f) return;
+      const r = new FileReader();
+      r.onload = ()=>{ state = JSON.parse(r.result); saveState(state); renderSettings(); render(); };
+      r.readAsText(f);
+    };
+
+    // CSV export
+    $('export-csv').onclick = ()=>{
+      const rows = [['Date','Weight','kcal','P','F','C','Strength','Walk_h','Fast_h','Na','K','Mg','Notes']];
+      for(const [d,v] of entriesSorted()){
+        rows.push([d,v.w??'',v.k??'',v.p??'',v.f??'',v.c??'',v.s||'',v.wh??'',v.fh??'',v.na??'',v.kk??'',v.mg??'',(v.n||'').replace(/\n/g,' ')])
+      }
+      const csv = rows.map(r=>r.map(x=>`"${String(x).replace(/"/g,'""')}"`).join(',')).join('\n');
+      const blob = new Blob([csv],{type:'text/csv'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'cuttracker.csv';
+      a.click();
+    };
+
+    // Fast schedule generator and ICS export
+    $('gen-fast').onclick = ()=>{
+      const start = $('fast-start').valueAsDate;
+      const N = +$('fast-every').value || 5;
+      if(!start) { alert('Pick a start date'); return; }
+      const list = $('fast-list');
+      list.innerHTML = '';
+      const out = [];
+      for(let i=0;i<8;i++){
+        const d = new Date(start.getTime() + i*N*7*24*3600*1000);
+        out.push(d);
+        const li = document.createElement('li');
+        li.textContent = d.toISOString().slice(0,10) + ' 20:00 start → 60 h';
+        list.appendChild(li);
+      }
+      state.fastSchedule = out.map(d=>d.toISOString());
+      saveState(state);
+    };
+
+    $('export-ics').onclick = ()=>{
+      const dates = state.fastSchedule || [];
+      if(!dates.length){ alert('Generate schedule first'); return; }
+      const pad = n=> String(n).padStart(2,'0');
+      const toLocal = (iso)=>{ const d = new Date(iso); return `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}T200000`; };
+      let ics = 'BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//CutTracker//EN\n';
+      for(const iso of dates){
+        const dtstart = toLocal(iso);
+        // 60 h later
+        const end = new Date(new Date(iso).getTime() + 60*3600*1000);
+        const dtend = `${end.getFullYear()}${pad(end.getMonth()+1)}${pad(end.getDate())}T080000`;
+        ics += `BEGIN:VEVENT\nSUMMARY:60 h Fast\nDTSTART:${dtstart}\nDTEND:${dtend}\nEND:VEVENT\n`;
+      }
+      ics += 'END:VCALENDAR\n';
+      const blob = new Blob([ics], {type:'text/calendar'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'fast_schedule.ics';
+      a.click();
+    };
+
+    // Seed date inputs
+    (function initDates(){
+      const today = new Date();
+      $('fast-start').valueAsDate = today;
+    })();
+
+    render();
+  </script>
+</body>
+</html>
